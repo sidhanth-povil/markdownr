@@ -6,6 +6,15 @@ import pageScriptUrl from "url:./page-script"
 import type { Options } from "./convert"
 import type { Meta } from "./frontmatter"
 
+export const ALL_SITES = "<all_urls>"
+
+/**
+ * Hand back the access "All tabs" asked for. Chrome remembers the approval and normally
+ * grants it again without asking. Never call this before a capture: it also removes any
+ * other site access that capture might be relying on.
+ */
+export const dropSiteAccess = (): Promise<boolean> => chrome.permissions.remove({ origins: [ALL_SITES] }).catch(() => false)
+
 export type ConvertResult =
   | { ok: true; markdown: string; meta: Meta }
   | { ok: false; error: string; isPdf?: boolean }

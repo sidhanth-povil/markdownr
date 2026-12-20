@@ -1,6 +1,6 @@
 # Privacy Policy — Markdownr
 
-**Last updated: 2026-11-09**
+**Last updated: 2026-12-20**
 
 Markdownr ("the extension") converts web pages into Markdown. This policy explains
 exactly what it accesses and what happens to that data. The short version:
@@ -13,8 +13,9 @@ All conversion happens locally in your browser.**
 - **The content of a page you choose to convert.** Only when you invoke the
   extension — by clicking the toolbar icon, pressing `Alt+M`, or using the
   right-click "Copy page as Markdown" menu — does it read the current page's HTML
-  to convert it to Markdown. It does not read pages in the background, and it does
-  not monitor your browsing.
+  to convert it to Markdown. "All tabs" reads every open tab in the window, once,
+  when you click it. It does not read pages in the background, and it does not
+  monitor your browsing.
 
 ## What happens to that content
 
@@ -29,7 +30,8 @@ All conversion happens locally in your browser.**
 ## What the extension stores
 
 - **Your settings only** — the capture mode, toggles (images, links, frontmatter,
-  absolute URLs), and any tags you enter — are saved using the browser's built-in
+  absolute URLs), and any tags and custom frontmatter fields you enter — are saved
+  using the browser's built-in
   `storage.sync`. This data stays in your browser and, if you have browser sync
   enabled, is synced through your own browser account (e.g. your Google account).
   It is **never sent to the developer** or anyone else.
@@ -50,7 +52,7 @@ All conversion happens locally in your browser.**
 | `storage` | To remember your settings and tags in your browser |
 | `contextMenus` | To provide the right-click "Copy page as Markdown" option |
 | `notifications` | To confirm a copy succeeded when using the right-click menu |
-| Optional: access to all sites | Requested only if you use "All tabs", which reads every open tab in the window |
+| Optional: access to all sites | Requested only if you use "All tabs", which reads every open tab in the window. Given back when the capture ends |
 
 PDF files you choose to convert are read in your browser and never uploaded.
 

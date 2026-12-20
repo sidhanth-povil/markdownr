@@ -1,6 +1,7 @@
 // Rebuild reading order and structure from positioned PDF text. Pure and testable:
 // lib/pdf-read.ts gets the items out of the file, this decides what they mean.
 import { extractDoi, singleLineMeta, type Meta } from "./frontmatter"
+import { escapeInline, stripInvisible } from "./text"
 
 export interface PdfItem {
   text: string
@@ -245,7 +246,6 @@ function findTitle(paragraphs: Paragraph[], isHeading: (p: Paragraph) => boolean
 
 // PDF text never passes through Turndown, so it needs its own escaping. Otherwise a
 // line in a file could become a live link, image or raw HTML wherever it's pasted.
-const escapeInline = (text: string): string => text.replace(/[\\*_`[\]<]/g, "\\$&")
 const escapeBlockStart = (text: string): string =>
   text.replace(/^(#{1,6}\s|>|[-+]\s|=+\s*$|-{3,}\s*$)/, "\\$1").replace(/^(\d+)([.)]\s)/, "$1\\$2")
 const unescapeMarkdown = (markdown: string): string => markdown.replace(/\\(.)/g, "$1")
@@ -287,7 +287,7 @@ export function pagesToMarkdown(pages: PdfPage[]): string {
   const firstSection = paragraphs.findIndex((p, i) => i > titleIndex && namedHeadingLevel(p) > 0)
   const isByline = (i: number) => titleIndex >= 0 && i > titleIndex && i < firstSection
 
-  return paragraphs.map((p, i) => renderParagraph(p, p === title, isHeading(p) && !isByline(i))).join("\n\n") + "\n"
+  return stripInvisible(paragraphs.map((p, i) => renderParagraph(p, p === title, isHeading(p) && !isByline(i))).join("\n\n")) + "\n"
 }
 
 const JUNK_TITLE = /^(untitled|microsoft word\b)|\.(docx?|tex|pdf|indd|dvi|qxd)$/i

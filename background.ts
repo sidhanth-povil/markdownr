@@ -1,8 +1,9 @@
-import { quickCopyInTab } from "~lib/page"
+import { dropSiteAccess, quickCopyInTab } from "~lib/page"
 
 const MENU_ID = "markdownr-quick-copy"
 
-chrome.runtime.onInstalled.addListener(() => {
+chrome.runtime.onInstalled.addListener(({ reason }) => {
+  if (reason === "update") dropSiteAccess() // 0.2.0 kept it after "All tabs"
   // removeAll first: onInstalled also fires on update, and create() throws on a duplicate id
   chrome.contextMenus.removeAll(() => {
     chrome.contextMenus.create({

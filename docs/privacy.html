@@ -43,7 +43,7 @@
   <header>
     <div class="logo">M↓</div>
     <h1>Privacy Policy — Markdownr</h1>
-    <p class="updated">Last updated: 9 November 2026</p>
+    <p class="updated">Last updated: 20 December 2026</p>
   </header>
 
   <p class="lede"><strong>Markdownr collects nothing, sends nothing, and stores nothing on any
@@ -56,8 +56,8 @@
   <ul>
     <li><strong>The content of a page you choose to convert.</strong> Only when you invoke the
     extension — clicking the toolbar icon, pressing <code>Alt+M</code>, or using the right-click
-    "Copy page as Markdown" menu — does it read the current page's HTML to convert it. It does not
-    read pages in the background and does not monitor your browsing.</li>
+    "Copy page as Markdown" menu — does it read the current page's HTML to convert it. "All tabs"
+    reads every open tab in the window, once, when you click it. It does not read pages in the background and does not monitor your browsing.</li>
   </ul>
 
   <h2>What happens to that content</h2>
@@ -73,7 +73,8 @@
 
   <h2>What the extension stores</h2>
   <ul>
-    <li><strong>Your settings only</strong> — capture mode, toggles, and any tags you enter — saved
+    <li><strong>Your settings only</strong> — capture mode, toggles, and any tags and custom
+    frontmatter fields you enter — saved
     with the browser's built-in <code>storage.sync</code>. This stays in your browser and, if you
     have browser sync on, syncs through your own browser account. It is <strong>never sent to the
     developer</strong> or anyone else.</li>
@@ -94,7 +95,7 @@
     <tr><td><code>storage</code></td><td>To remember your settings and tags in your browser</td></tr>
     <tr><td><code>contextMenus</code></td><td>To provide the right-click "Copy page as Markdown" option</td></tr>
     <tr><td><code>notifications</code></td><td>To confirm a copy succeeded when using the right-click menu</td></tr>
-    <tr><td>Optional: access to all sites</td><td>Requested only if you use "All tabs", which reads every open tab in the window</td></tr>
+    <tr><td>Optional: access to all sites</td><td>Requested only if you use "All tabs", which reads every open tab in the window. Given back when the capture ends</td></tr>
   </table>
   <p>PDF files you choose to convert are read in your browser and never uploaded.</p>
   <p class="muted">Nothing is requested that is not used, and none of these permissions are used to

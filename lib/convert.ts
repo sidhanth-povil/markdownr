@@ -4,6 +4,7 @@ import { gfm } from "turndown-plugin-gfm"
 
 import { convertFootnotes, FOOTNOTE_DEF_ATTR, FOOTNOTE_REF_ATTR } from "./footnotes"
 import { buildFrontmatter, extractDoi, singleLineMeta, type Meta } from "./frontmatter"
+import { escapeTagOpen, linkTarget, stripInvisible } from "./text"
 
 export { applyTags, buildFrontmatter, type Meta } from "./frontmatter"
 
@@ -116,6 +117,7 @@ function safeUrl(raw: string, base: string, allowed: string[], absolute: boolean
   try {
     const url = new URL(raw, base)
     if (!allowed.includes(url.protocol)) return null
+    if (url.protocol === "data:" && !url.pathname.startsWith("image/")) return null
     return absolute ? url.href : raw
   } catch {
     // Unparseable even with a base — a relative path on a page with no base URI.
@@ -128,8 +130,14 @@ function safeUrl(raw: string, base: string, allowed: string[], absolute: boolean
  * Scheme-sanitize every URL, and optionally rewrite relative -> absolute.
  * Always runs: sanitizing must not be conditional on the absoluteUrls toggle.
  */
-// Only blocks big enough to hijack extraction are worth a style lookup.
-const HIDDEN_CHECK_MIN_CHARS = 200
+// A hidden block this long is a decoy article or a closed menu, so it always goes.
+const LARGE_HIDDEN_CHARS = 200
+
+/** Hidden MathML beside a rendered equation (Wikipedia) is where the LaTeX comes from. */
+function isMathSource(el: Element): boolean {
+  const math = el.matches("math") ? el : el.querySelector("math")
+  return !!math && math.textContent?.trim() === el.textContent?.trim()
+}
 
 /**
  * Remove from `clone` every element that is invisible in the live page.
@@ -138,7 +146,11 @@ const HIDDEN_CHECK_MIN_CHARS = 200
  * `div.hidden-blog-content` (hidden by an external stylesheet). Readability scored
  * that block above the real article, so capturing a FAQ page returned a completely
  * different post — correct title, wrong body, no error. Extracting content the
- * user cannot see is never right.
+ * user cannot see is never right. Short hidden text matters too: it is an easy way to
+ * slip instructions to the model a capture gets pasted into.
+ *
+ * Not caught: text hidden by transparency, size or colour. Pages also use those on real
+ * content, such as sections that fade in on scroll.
  *
  * Reads computed style from the LIVE document (a detached clone has neither layout
  * nor stylesheets) but only ever mutates the clone, so the page itself is untouched.
@@ -153,11 +165,18 @@ function dropHiddenContent(live: Document, clone: Document) {
   const cloneEls = clone.querySelectorAll("*")
   if (liveEls.length !== cloneEls.length) return
 
+  const controlledIds = new Set(
+    Array.from(live.querySelectorAll("[aria-controls]")).flatMap((el) => el.getAttribute("aria-controls")!.split(/\s+/))
+  )
+  // Outside <body> is the <head>, which Readability reads the title from.
+  const mayKeepWhenShort = (el: Element) => !live.body?.contains(el) || controlledIds.has(el.id) || isMathSource(el)
+
   for (let i = 0; i < liveEls.length; i++) {
     const el = liveEls[i]
     // Document order puts an ancestor before its children, so hiding a container
     // takes its whole subtree with it and the children cost nothing to skip.
-    if ((el.textContent || "").length < HIDDEN_CHECK_MIN_CHARS) continue
+    const length = (el.textContent || "").trim().length
+    if (!length) continue
     // Never drop content inside a native <details>: a collapsed accordion answer
     // is real, user-revealable content, and some browsers compute its panel as
     // hidden while closed. FAQ pages are built entirely from these — dropping them
@@ -170,8 +189,35 @@ function dropHiddenContent(live: Document, clone: Document) {
     } catch {
       continue
     }
-    if (style.display === "none" || style.visibility === "hidden") cloneEls[i].remove()
+    if (style.display !== "none" && style.visibility !== "hidden") continue
+    if (length < LARGE_HIDDEN_CHARS && mayKeepWhenShort(el)) continue
+    cloneEls[i].remove()
   }
+}
+
+/** The same node in the clone, found by position. Only valid before the clone is changed. */
+function nodeInClone(node: Node, live: Document, clone: Document): Node | null {
+  const path: number[] = []
+  for (let n = node; n !== live; n = n.parentNode) {
+    if (!n.parentNode) return null
+    path.unshift(Array.prototype.indexOf.call(n.parentNode.childNodes, n))
+  }
+  return path.reduce<Node | null>((at, index) => at?.childNodes[index] ?? null, clone)
+}
+
+/** The user's selection as ranges over the clone. They stay correct as hidden nodes are removed. */
+function selectedRanges(live: Document, clone: Document): Range[] {
+  const selection = live.getSelection()
+  if (!selection || selection.isCollapsed) return []
+  return Array.from({ length: selection.rangeCount }, (_, i) => selection.getRangeAt(i)).flatMap((range) => {
+    const start = nodeInClone(range.startContainer, live, clone)
+    const end = nodeInClone(range.endContainer, live, clone)
+    if (!start || !end) return []
+    const copy = clone.createRange()
+    copy.setStart(start, range.startOffset)
+    copy.setEnd(end, range.endOffset)
+    return [copy]
+  })
 }
 
 function normalizeUrls(root: ParentNode, base: string, absolute: boolean) {
@@ -230,6 +276,31 @@ function resolveLazyImages(root: ParentNode) {
   })
 }
 
+/** A fence longer than any run of backticks inside, so code can't close its own block. */
+function fencedBlock(code: string, lang: string): string {
+  const longestRun = Math.max(0, ...(code.match(/`+/g) ?? []).map((run) => run.length))
+  const fence = "`".repeat(Math.max(3, longestRun + 1))
+  return `\n\n${fence}${lang}\n${code}\n${fence}\n\n`
+}
+
+// TeX is written out unescaped. Each change is invisible in rendered math, but stops the
+// source from forming a link, a tag or a new paragraph where math isn't rendered.
+const safeTex = (tex: string): string =>
+  tex.replace(/\n\s*\n/g, "\n").replace(/\](?=[([])/g, "] ").replace(/<(?=[a-z/!?])/gi, "< ")
+
+const KEPT_ATTRIBUTES: Record<string, string[]> = { A: ["href"], IMG: ["src", "alt"], TD: ["colspan", "rowspan"], TH: ["colspan", "rowspan"] }
+
+/** GFM can't express a table with no header row, so it stays HTML, minus anything active. */
+function inertHtml(node: Element): string {
+  const copy = node.cloneNode(true) as Element
+  for (const el of [copy, ...Array.from(copy.querySelectorAll("*"))]) {
+    const kept = KEPT_ATTRIBUTES[el.nodeName] ?? []
+    for (const { name } of Array.from(el.attributes)) if (!kept.includes(name)) el.removeAttribute(name)
+  }
+  // A blank line would end the HTML block and turn the rest back into Markdown.
+  return `\n\n${copy.outerHTML.replace(/\n\s*\n/g, "\n")}\n\n`
+}
+
 function makeTurndown(opts: Options): TurndownService {
   const td = new TurndownService({
     headingStyle: "atx",
@@ -238,9 +309,35 @@ function makeTurndown(opts: Options): TurndownService {
     codeBlockStyle: "fenced",
     fence: "```",
     emDelimiter: "_",
-    linkStyle: "inlined"
+    linkStyle: "inlined",
+    keepReplacement: (_content, node) => inertHtml(node as unknown as Element)
   })
   td.use(gfm)
+
+  const escapeMarkdown = td.escape.bind(td)
+  td.escape = (text) => escapeTagOpen(escapeMarkdown(text))
+
+  // Turndown writes alt text and titles out unescaped, so they could close the link early.
+  const attribute = (el: Element, name: string) => td.escape((el.getAttribute(name) ?? "").replace(/\s+/g, " ").trim())
+  const titlePart = (el: Element) => {
+    const title = attribute(el, "title").replace(/"/g, '\\"')
+    return title && ` "${title}"`
+  }
+  td.addRule("safeLink", {
+    filter: (node) => node.nodeName === "A" && !!node.getAttribute("href"),
+    replacement: (content, node) => {
+      const el = node as unknown as Element
+      return `[${content}](${linkTarget(el.getAttribute("href")!)}${titlePart(el)})`
+    }
+  })
+  td.addRule("safeImage", {
+    filter: "img",
+    replacement: (_content, node) => {
+      const el = node as unknown as Element
+      const src = el.getAttribute("src")
+      return src ? `![${attribute(el, "alt")}](${linkTarget(src)}${titlePart(el)})` : ""
+    }
+  })
 
   // Math renderers paint the same expression twice: a MathML tree for screen
   // readers AND a visual HTML tree. Turndown reads both, so "E=mc^2" arrives as
@@ -257,13 +354,13 @@ function makeTurndown(opts: Options): TurndownService {
       if (!tex) {
         // No TeX available: fall back to the accessible layer only, never both.
         const mathml = el.querySelector("math")?.textContent?.trim()
-        return mathml || content
+        return mathml ? td.escape(mathml) : content
       }
       const display =
         /katex-display/.test(el.className || "") ||
         el.getAttribute("display") === "block" ||
         el.querySelector("math")?.getAttribute("display") === "block"
-      return display ? `\n\n$$${tex}$$\n\n` : `$${tex}$`
+      return display ? `\n\n$$${safeTex(tex)}$$\n\n` : `$${safeTex(tex)}$`
     }
   })
 
@@ -279,9 +376,19 @@ function makeTurndown(opts: Options): TurndownService {
       // `brush: js` is MDN's convention (SyntaxHighlighter legacy) — 17 of the 18
       // code blocks on a typical MDN reference page use it, so without this every
       // MDN capture loses its language tags.
-      const lang = (/(?:language|lang)-(\S+)/.exec(classes) || /brush:\s*([\w+#-]+)/.exec(classes))?.[1] || ""
+      const lang = (/(?:language|lang)-([\w+#.-]+)/.exec(classes) || /brush:\s*([\w+#-]+)/.exec(classes))?.[1] || ""
       const text = (code.textContent || "").replace(/\n+$/, "")
-      return `\n\n\`\`\`${lang}\n${text}\n\`\`\`\n\n`
+      return fencedBlock(text, lang)
+    }
+  })
+
+  // GitHub's wrapper. Replaces the GFM plugin's rule, whose fence is always three backticks.
+  const githubLang = (node: HTMLElement) => /highlight-(?:text|source)-([a-z0-9]+)/.exec(node.className)?.[1]
+  td.addRule("githubCodeBlock", {
+    filter: (node) => node.nodeName === "DIV" && !!githubLang(node) && node.firstChild?.nodeName === "PRE",
+    replacement: (_content, node) => {
+      const el = node as HTMLElement
+      return fencedBlock((el.firstChild!.textContent || "").replace(/\n+$/, ""), githubLang(el)!)
     }
   })
 
@@ -398,7 +505,7 @@ function readCitationFields(doc: Document): Pick<Meta, "doi" | "journal" | "volu
 /** Pure: HTML string -> Markdown. Works in Node (Turndown ships a parser). */
 export function htmlToMarkdown(html: string, opts: Options, meta?: Meta): string {
   const md = makeTurndown(opts).turndown(html).trim()
-  const body = md.replace(/\n{3,}/g, "\n\n")
+  const body = stripInvisible(md.replace(/\n{3,}/g, "\n\n"))
   return opts.frontmatter && meta ? buildFrontmatter(meta) + body + "\n" : body + "\n"
 }
 
@@ -406,9 +513,10 @@ export function htmlToMarkdown(html: string, opts: Options, meta?: Meta): string
  * Guard the return path: empty output should say so rather than handing back a
  * blank preview with no explanation. Images count as content — a gallery page
  * has no text but is still worth converting.
+ * `clone` must be the detached copy: in the live page, this would load every image.
  */
-function resultOrEmpty(html: string, meta: Meta, doc: Document): { html: string; meta: Meta } | { error: string } {
-  const probe = doc.createElement("div")
+function resultOrEmpty(html: string, meta: Meta, clone: Document): { html: string; meta: Meta } | { error: string } {
+  const probe = clone.createElement("div")
   probe.innerHTML = html
   const hasText = (probe.textContent || "").trim().length > 0
   const hasMedia = !!probe.querySelector("img, picture, video, table")
@@ -463,21 +571,23 @@ function extractPage(opts: Options, doc: Document): { html: string; meta: Meta }
   ]) ?? ld.description
   if (description && description.length <= 300) meta.description = description
 
+  // Work only on a detached clone. It can't change the live page, and nothing in it loads:
+  // an <img> built in the live document would fetch its source, breaking "zero requests".
+  const clone = doc.cloneNode(true) as Document
+  // Both must run before stripJunk, while clone and live tree still line up 1:1.
+  const ranges = opts.mode === "selection" ? selectedRanges(doc, clone) : []
+  dropHiddenContent(doc, clone)
+
   if (opts.mode === "selection") {
-    const sel = doc.getSelection()
-    if (!sel || sel.isCollapsed || !sel.rangeCount) return { error: "Nothing selected. Highlight text first." }
-    const div = doc.createElement("div")
-    for (let i = 0; i < sel.rangeCount; i++) div.appendChild(sel.getRangeAt(i).cloneContents())
+    if (!ranges.length) return { error: "Nothing selected. Highlight text first." }
+    const div = clone.createElement("div")
+    div.append(...ranges.map((range) => range.cloneContents()))
     stripJunk(div)
     resolveLazyImages(div)
     finalizeHtml(div, base, opts.absoluteUrls)
-    return resultOrEmpty(div.innerHTML, meta, doc)
+    return resultOrEmpty(div.innerHTML, meta, clone)
   }
 
-  // clone so we never mutate the live page
-  const clone = doc.cloneNode(true) as Document
-  // Must run before stripJunk, while clone and live tree still line up 1:1.
-  dropHiddenContent(doc, clone)
   stripJunk(clone)
   resolveLazyImages(clone)
 
@@ -494,7 +604,9 @@ function extractPage(opts: Options, doc: Document): { html: string; meta: Meta }
       rdDoc.querySelectorAll(".mw-editsection").forEach((el) => el.remove())
       rdDoc.querySelectorAll("div > h1,div > h2,div > h3,div > h4,div > h5,div > h6").forEach((h) => {
         const wrapper = h.parentElement!
-        if (wrapper.children.length === 1 && wrapper.textContent?.trim() === h.textContent?.trim()) wrapper.replaceWith(h)
+        // GitHub's wrapper also holds an empty link icon, so compare text rather than count children.
+        const holdsOnlyHeading = wrapper.textContent?.trim() === h.textContent?.trim() && !wrapper.querySelector("img, picture, video")
+        if (holdsOnlyHeading) wrapper.replaceWith(h)
       })
       // Readability culls H1/H2 whose class/id scores negative, and its NEGATIVE regex
       // begins with a literal "-" — so ANY hyphenated class (Substack's
@@ -547,5 +659,5 @@ function extractPage(opts: Options, doc: Document): { html: string; meta: Meta }
 
   const bodyClone = clone.body || clone.documentElement
   finalizeHtml(bodyClone, base, opts.absoluteUrls)
-  return resultOrEmpty(bodyClone.innerHTML, meta, doc)
+  return resultOrEmpty(bodyClone.innerHTML, meta, clone)
 }

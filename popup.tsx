@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react"
 
+import { saveSoon } from "~lib/autosave"
 import { combineTabs, type TabCapture } from "~lib/batch"
 import { toBibliography, toBibTeX, toRIS } from "~lib/cite"
 import { DEFAULT_OPTIONS, type CaptureMode, type Options } from "~lib/convert"
 import { finishMarkdown, vaultFilename, type Meta } from "~lib/frontmatter"
-import { convertInTab } from "~lib/page"
+import { ALL_SITES, convertInTab, dropSiteAccess } from "~lib/page"
 import { Action, asPrompt, downloadText, TextAction, Toggle, useCopy } from "~lib/ui"
 
 import "./style.css"
@@ -15,7 +16,6 @@ const MODES: { id: CaptureMode; label: string; hint: string }[] = [
   { id: "selection", label: "Selection", hint: "Only highlighted text" }
 ]
 
-const ALL_SITES = "<all_urls>"
 const OPEN_COMMAND = "_execute_action"
 const STATUS_CLEAR_MS = 3000
 const MAX_SKIPPED_NAMES = 3
@@ -48,6 +48,7 @@ export default function Popup() {
   const [batching, setBatching] = useState(false)
   const [hydrated, setHydrated] = useState(false)
   const [shortcut, setShortcut] = useState("")
+  const [saveFailed, setSaveFailed] = useState(false)
   const { copied, copy } = useCopy(setError)
 
   // Blank when Chrome couldn't register it, e.g. another extension already holds the
@@ -68,7 +69,13 @@ export default function Popup() {
 
   // persist these separately — they don't trigger a reconvert (see finishMarkdown)
   useEffect(() => {
-    if (hydrated) chrome.storage.sync.set({ tags: tagsText, template })
+    if (!hydrated) return
+    return saveSoon(() => {
+      chrome.storage.sync
+        .set({ tags: tagsText, template })
+        .then(() => setSaveFailed(false))
+        .catch(() => setSaveFailed(true))
+    })
   }, [tagsText, template, hydrated])
 
   // run conversion whenever options change
@@ -164,6 +171,7 @@ export default function Popup() {
     } catch {
       setBatchStatus("Capture failed. Try again.")
     } finally {
+      dropSiteAccess()
       setBatching(false)
     }
   }
@@ -241,6 +249,11 @@ export default function Popup() {
             One <code>key: value</code> per line. Fill-ins: {"{{title}} {{url}} {{domain}} {{author}} {{date}} {{doi}} {{journal}} {{captured}}"}
           </p>
         </details>
+        {saveFailed && (
+          <p role="alert" className="pt-1 text-xs text-red-500">
+            Couldn't save your tags and fields. They still apply to this capture.
+          </p>
+        )}
       </div>
 
       {/* preview */}
