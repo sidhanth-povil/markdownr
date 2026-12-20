@@ -1,0 +1,38 @@
+name: Checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "0 6 1 * *" # 1st of each month
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build # runs every test first
+      - run: npx tsc --noEmit
+      - run: npm audit --omit=dev # only what ships inside the extension
+
+  remind:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+      - run: gh issue create --title "Monthly maintenance, $(date +'%B %Y')" --body-file MAINTENANCE.md
+        env:
+          GH_TOKEN: ${{ github.token }}
