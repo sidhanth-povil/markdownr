@@ -1,4 +1,5 @@
 // Everything that shapes the frontmatter block and the saved filename. Pure, no DOM.
+import { stripInvisible } from "./text"
 
 export interface Meta {
   title: string
@@ -30,7 +31,7 @@ const LINE_BREAKING = /[\s\x00-\x1f\x7f\x85\u2028\u2029]+/g
  * are line-based, so a newline in a title could otherwise forge a record or a heading.
  */
 export function singleLineMeta(meta: Meta): Meta {
-  const entries = Object.entries(meta).map(([key, value]) => [key, typeof value === "string" ? value.replace(LINE_BREAKING, " ").trim() : value])
+  const entries = Object.entries(meta).map(([key, value]) => [key, typeof value === "string" ? stripInvisible(value.replace(LINE_BREAKING, " ")).trim() : value])
   return Object.fromEntries(entries) as unknown as Meta
 }
 
@@ -166,8 +167,8 @@ export function vaultFilename(title: string): string {
 
 /** First DOI in the text, bare. Drops sentence punctuation and an unmatched closing bracket. */
 export function extractDoi(text: string): string | undefined {
-  // Braces end the match: this value goes into a braced BibTeX field unescaped.
-  let doi = /\b10\.\d{4,9}\/[^\s"'<>{}]+/i.exec(text)?.[0]
+  // Braces and backslashes end the match: this goes into a braced BibTeX field unescaped.
+  let doi = /\b10\.\d{4,9}\/[^\s"'<>{}\\]+/i.exec(text)?.[0]
   if (!doi) return undefined
   for (;;) {
     const trimmed = doi.replace(/[.,;:]+$/, "")

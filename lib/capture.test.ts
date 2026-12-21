@@ -126,4 +126,16 @@ for (const [name, img] of [
   assert.doesNotMatch(md, /\[edit\]/, "edit links gone")
 }
 
+// --- GitHub puts an empty link icon beside each heading; Readability 0.6 deletes the pair ---
+{
+  const section = (n: number) =>
+    `<div class="markdown-heading" dir="auto"><h2 class="heading-element" dir="auto">Section ${n}</h2><a id="user-content-s${n}" class="anchor" href="#s${n}"><svg class="octicon octicon-link"><path d="m7"></path></svg></a></div>` +
+    `<p>${`Body text ${n}, with commas, for the article scorer. `.repeat(8)}</p>`
+  const doc = new JSDOM(`<html><head><title>T</title></head><body><article class="markdown-body">${[1, 2, 3].map(section).join("")}</article></body></html>`, { url: "https://github.com/a/b" }).window.document
+  const result = extractFromDom({ ...DEFAULT_OPTIONS, mode: "reader" }, doc)
+  assert.ok(!("error" in result))
+  const md = htmlToMarkdown((result as { html: string }).html, DEFAULT_OPTIONS)
+  for (const n of [1, 2, 3]) assert.match(md, new RegExp(`## Section ${n}`), `GitHub heading ${n} survives Reader mode`)
+}
+
 console.log("ok: all capture checks passed")

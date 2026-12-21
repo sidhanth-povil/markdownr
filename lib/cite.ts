@@ -33,8 +33,10 @@ function citeKey(meta: Meta): string {
   return key || "source"
 }
 
-// Escape the LaTeX specials that break a BibTeX braced value.
-const bibEscape = (s: string) => s.replace(/([&%$#_{}])/g, "\\$1").replace(/[~^]/g, (c) => `\\${c}{}`)
+// Page text must not close its field or run as a LaTeX command such as \input. Braces are
+// spelled out because BibTeX counts them even behind a backslash.
+const LATEX_NAMES: Record<string, string> = { "\\": "\\textbackslash{}", "{": "\\textbraceleft{}", "}": "\\textbraceright{}", "~": "\\~{}", "^": "\\^{}" }
+const bibEscape = (s: string) => s.replace(/[\\{}~^&%$#_]/g, (c) => LATEX_NAMES[c] ?? `\\${c}`)
 const escaped = (s?: string) => (s ? bibEscape(s) : undefined)
 
 const today = () => new Date().toISOString().slice(0, 10)
@@ -48,7 +50,7 @@ export function toBibTeX(meta: Meta, key: string = citeKey(meta)): string {
     ["year", year(meta.date)],
     ["volume", escaped(meta.volume)],
     ["number", escaped(meta.issue)],
-    ["pages", meta.pages?.replace(/[-–]+/, "--")],
+    ["pages", escaped(meta.pages?.replace(/[-–]+/, "--"))],
     ["doi", meta.doi], // like URLs, not escaped: backslashes would corrupt them
     // A brace would close the field early, so it is percent-encoded instead.
     ["url", meta.url.replace(/\{/g, "%7B").replace(/\}/g, "%7D")],

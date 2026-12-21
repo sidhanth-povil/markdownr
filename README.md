@@ -151,6 +151,8 @@ npm test           # all suites
 | `lib/metadata.test.ts` | Every author, DOI and journal fields, BibTeX / RIS articles, session `.bib` |
 | `lib/frontmatter.test.ts` | Custom fields, YAML safety, vault-safe filenames, DOI detection |
 | `lib/pdf.test.ts` | PDF reading order, headings, running headers |
+| `lib/autosave.test.ts` | Settings save once typing pauses, and when the popup closes |
+| `lib/security.test.ts` | A hostile page can't plant links, HTML or hidden text in the output, or make a capture load anything |
 | `lib/privacy.test.ts` | Fails the build if a network call appears anywhere in the source |
 
 Bug fixes land as a test case first. If you find a page that converts badly, the URL is the most
@@ -174,7 +176,7 @@ just promised.
 | `storage` | Remember your settings |
 | `contextMenus` | The right-click "Copy page as Markdown" entry |
 | `notifications` | Confirm the copy succeeded when using the context menu |
-| Optional: all sites | Asked for only when you use "All tabs", which has to read every open tab |
+| Optional: all sites | Asked for only when you use "All tabs", which has to read every open tab. Given back when the capture ends |
 
 Markdownr has no access to a site until you act on it. Nothing is requested that isn't used.
 
@@ -182,6 +184,8 @@ Markdownr has no access to a site until you act on it. Nothing is requested that
 
 - **Lazy-loaded text below the fold** is only captured if it's already in the DOM. Scroll the
   page first if a long article looks short. Lazy images are resolved automatically.
+- **Some hidden text can still get through.** Hidden elements and invisible characters are removed, but text
+  hidden by colour, size or transparency isn't. Treat a captured page as untrusted when you give it to an AI.
 - **Content inside a shadow root is not captured.** Rare on article pages — mostly embedded
   widgets, which get stripped anyway — but common on app-like pages and internal tools. Closed
   shadow roots are unreadable from an extension by design, so this can't be fully solved.
