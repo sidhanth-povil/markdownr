@@ -6,6 +6,7 @@ import { toBibliography, toBibTeX, toRIS } from "~lib/cite"
 import { DEFAULT_OPTIONS, type CaptureMode, type Options } from "~lib/convert"
 import { finishMarkdown, vaultFilename, type Meta } from "~lib/frontmatter"
 import { ALL_SITES, convertInTab, dropSiteAccess } from "~lib/page"
+import { loadSaved } from "~lib/settings"
 import { Action, asPrompt, downloadText, TextAction, Toggle, useCopy } from "~lib/ui"
 
 import "./style.css"
@@ -59,10 +60,10 @@ export default function Popup() {
 
   // load saved settings once
   useEffect(() => {
-    chrome.storage.sync.get(["options", "tags", "template"]).then(({ options: saved, tags, template: savedTemplate }) => {
-      if (saved) setOptions((o) => ({ ...o, ...saved }))
-      if (typeof tags === "string") setTagsText(tags)
-      if (typeof savedTemplate === "string") setTemplate(savedTemplate)
+    loadSaved().then(({ options: saved, tags, template: savedTemplate }) => {
+      setOptions(saved)
+      setTagsText(tags)
+      setTemplate(savedTemplate)
       setHydrated(true)
     })
   }, [])

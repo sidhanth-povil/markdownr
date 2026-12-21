@@ -1,9 +1,10 @@
 // Injected into a tab only when the user asks for a capture (see lib/page.ts). It adds
 // no listener and has no presence on pages the user doesn't convert. It lives under
 // lib/ on purpose: a root content.ts would make Plasmo register an always-on content script.
-import { DEFAULT_OPTIONS, extractFromDom, htmlToMarkdown, type Options } from "./convert"
+import { extractFromDom, htmlToMarkdown, type Options } from "./convert"
 import { finishMarkdown } from "./frontmatter"
 import type { ConvertResult, PageApi, QuickCopyResult } from "./page"
+import { loadSaved } from "./settings"
 
 function convert(options: Options): ConvertResult {
   // Chrome's PDF viewer has no page HTML to read, so say what to do instead.
@@ -40,12 +41,11 @@ async function copyToClipboard(text: string): Promise<boolean> {
 
 async function quickCopy(hasSelection: boolean): Promise<QuickCopyResult> {
   try {
-    const { options, tags, template } = await chrome.storage.sync.get(["options", "tags", "template"])
-    const merged: Options = { ...DEFAULT_OPTIONS, ...(options ?? {}) }
+    const { options: merged, tags, template } = await loadSaved()
     // Right-clicking a selection means "convert this", whatever the saved mode says.
     const res = convert(hasSelection ? { ...merged, mode: "selection" } : merged)
     if (res.ok === false) return { ok: false, error: res.error }
-    const copied = await copyToClipboard(finishMarkdown(res.markdown, tags ?? "", template ?? "", res.meta))
+    const copied = await copyToClipboard(finishMarkdown(res.markdown, tags, template, res.meta))
     return copied ? { ok: true } : { ok: false, error: "Clipboard blocked on this page." }
   } catch {
     return { ok: false, error: "Conversion failed." }
