@@ -4,6 +4,7 @@ import { toBibTeX, toRIS } from "~lib/cite"
 import { buildFrontmatter, finishMarkdown, vaultFilename, type Meta } from "~lib/frontmatter"
 import { pagesToMarkdown, pdfMeta } from "~lib/pdf"
 import { PdfReadError, readPdf } from "~lib/pdf-read"
+import { loadSaved } from "~lib/settings"
 import { Action, asPrompt, downloadText, TextAction, useCopy } from "~lib/ui"
 
 import "~style.css"
@@ -26,11 +27,8 @@ export default function PdfPage() {
   const { copied, copy } = useCopy(setError)
 
   useEffect(() => {
-    chrome.storage.sync
-      .get(["options", "tags", "template"])
-      .then(({ options, tags, template }) =>
-        setSettings({ frontmatter: options?.frontmatter ?? true, tags: tags ?? "", template: template ?? "" })
-      )
+    loadSaved()
+      .then(({ options, tags, template }) => setSettings({ frontmatter: options.frontmatter, tags, template }))
       .catch(() => setError("Couldn't load your saved settings. Using the defaults."))
   }, [])
 

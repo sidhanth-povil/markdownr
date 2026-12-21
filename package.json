@@ -11,7 +11,7 @@
     "build": "plasmo build",
     "prepackage": "npm run build",
     "package": "plasmo package",
-    "test": "tsx lib/convert.test.ts && tsx lib/extract.test.ts && tsx lib/capture.test.ts && tsx lib/metadata.test.ts && tsx lib/frontmatter.test.ts && tsx lib/cite.test.ts && tsx lib/batch.test.ts && tsx lib/pdf.test.ts && tsx lib/autosave.test.ts && tsx lib/security.test.ts && tsx lib/privacy.test.ts"
+    "test": "tsx lib/convert.test.ts && tsx lib/extract.test.ts && tsx lib/capture.test.ts && tsx lib/metadata.test.ts && tsx lib/frontmatter.test.ts && tsx lib/cite.test.ts && tsx lib/batch.test.ts && tsx lib/pdf.test.ts && tsx lib/autosave.test.ts && tsx lib/settings.test.ts && tsx lib/security.test.ts && tsx lib/privacy.test.ts"
   },
   "dependencies": {
     "@mozilla/readability": "0.6.0",
